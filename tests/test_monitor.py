@@ -3,12 +3,14 @@ import threading
 import tempfile
 import unittest
 import urllib.request
+from unittest.mock import patch
 
 from unifi_monitor.cef import parse
 from unifi_monitor.assets import parse_watched_assets
 from unifi_monitor.config import Config
 from unifi_monitor.dashboard import make_server
 from unifi_monitor.detector import Detector
+from unifi_monitor.notifications import discord_payload, notify, slack_payload, teams_payload
 from unifi_monitor.store import Store
 
 
@@ -183,6 +185,44 @@ class MonitorTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 store.close()
+
+    def test_notification_payloads_include_alert_context(self):
+        cfg = config("/tmp/db.sqlite", notify_dashboard_url="http://monitor.local")
+        alert = {"id": 42, "kind": "suspicious_external_ip", "severity": "critical",
+                 "details": {"summary": "Suspicious external IP targeting Important Server",
+                             "source_ip": "8.8.8.8", "event_name": "Threat Detected",
+                             "evidence": {"target_asset": "Important Server", "reason": "UniFi security detection"}}}
+        self.assertIn("Suspicious external IP", slack_payload(alert, cfg)["text"])
+        self.assertIn("Important Server", teams_payload(alert, cfg)["text"])
+        self.assertEqual(discord_payload(alert, cfg)["embeds"][0]["fields"][0]["value"], "critical")
+
+    def test_notify_fans_out_to_configured_destinations(self):
+        cfg = config(
+            "/tmp/db.sqlite",
+            notify_min_severity="high",
+            notify_dashboard_url="http://monitor.local",
+            notify_generic_webhooks=("https://example.invalid/generic",),
+            notify_slack_webhooks=("https://example.invalid/slack",),
+            notify_teams_webhooks=("https://example.invalid/teams",),
+            notify_discord_webhooks=("https://example.invalid/discord",),
+            smtp_host="smtp.example.invalid",
+            smtp_from="alerts@example.invalid",
+            smtp_to=("you@example.invalid",),
+        )
+        alert = {"id": 7, "kind": "kind", "severity": "critical", "details": {"summary": "Check me", "evidence": {}}}
+        with patch("unifi_monitor.notifications.post_json") as post_json, \
+                patch("unifi_monitor.notifications.send_email") as send_email:
+            notify(alert, cfg, "token")
+        self.assertEqual(post_json.call_count, 4)
+        send_email.assert_called_once()
+
+    def test_notify_skips_below_minimum_severity(self):
+        cfg = config("/tmp/db.sqlite", notify_min_severity="critical",
+                     notify_generic_webhooks=("https://example.invalid/generic",))
+        alert = {"id": 7, "kind": "kind", "severity": "medium", "details": {"summary": "Check me", "evidence": {}}}
+        with patch("unifi_monitor.notifications.post_json") as post_json:
+            notify(alert, cfg)
+        post_json.assert_not_called()
 
 
 if __name__ == "__main__":

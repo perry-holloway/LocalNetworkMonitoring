@@ -131,6 +131,19 @@ Environment variables can be placed in `.env` when using Docker Compose.
 | `SUSPICIOUS_IP_THRESHOLD` | `5` | Inbound security events/public source/window |
 | `WEBHOOK_URL` | empty | Optional HTTPS endpoint receiving alert JSON |
 | `WEBHOOK_BEARER_TOKEN` | empty | Optional Authorization bearer token |
+| `NOTIFY_MIN_SEVERITY` | `critical` | Minimum alert severity to notify: `low`, `medium`, `high`, `critical` |
+| `NOTIFY_DASHBOARD_URL` | `http://localhost:8080` | Dashboard URL included in notifications |
+| `NOTIFY_GENERIC_WEBHOOK_URLS` | empty | Comma/semicolon-delimited generic JSON webhook URLs |
+| `SLACK_WEBHOOK_URLS` | empty | Comma/semicolon-delimited Slack incoming webhook URLs |
+| `TEAMS_WEBHOOK_URLS` | empty | Comma/semicolon-delimited Teams Workflows webhook URLs |
+| `DISCORD_WEBHOOK_URLS` | empty | Comma/semicolon-delimited Discord incoming webhook URLs |
+| `SMTP_HOST` | empty | SMTP server for email notifications |
+| `SMTP_PORT` | `587` | SMTP server port |
+| `SMTP_USERNAME` | empty | Optional SMTP login username |
+| `SMTP_PASSWORD` | empty | Optional SMTP login password/app password |
+| `SMTP_FROM` | empty | Sender address for email notifications |
+| `SMTP_TO` | empty | Comma/semicolon-delimited recipient addresses |
+| `SMTP_TLS` | `true` | Use STARTTLS for SMTP |
 | `ALERT_COOLDOWN_SECONDS` | `300` | Duplicate-alert suppression period |
 | `WATCHED_ASSETS` | empty | Semicolon-delimited `address=name[:sensitivity]` labels |
 
@@ -146,6 +159,93 @@ priority over broader subnet entries.
 Keep real hostnames, device names, public webhook URLs, and bearer tokens in
 your local `.env` only. The `.env` and `data/` paths are intentionally ignored
 so live configuration and alert history do not get committed.
+
+## Notifications
+
+The monitor can send new alerts to multiple destinations at once. Notifications
+are sent only when an alert severity is at or above `NOTIFY_MIN_SEVERITY`.
+Set `NOTIFY_DASHBOARD_URL` to the URL you use to open this dashboard so copied
+alerts can link back to the local investigation page.
+
+Example:
+
+```env
+NOTIFY_MIN_SEVERITY=critical
+NOTIFY_DASHBOARD_URL=http://localhost:8080
+SLACK_WEBHOOK_URLS=https://hooks.slack.com/services/...
+TEAMS_WEBHOOK_URLS=https://...
+DISCORD_WEBHOOK_URLS=https://discord.com/api/webhooks/...
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=alerts@example.com
+SMTP_PASSWORD=replace-with-an-app-password
+SMTP_FROM=alerts@example.com
+SMTP_TO=you@example.com,security@example.com
+SMTP_TLS=true
+```
+
+Multiple webhook URLs can be separated with commas or semicolons.
+
+### Slack
+
+1. Create or open a Slack app for your workspace.
+2. Enable **Incoming Webhooks**.
+3. Add a new webhook to the channel where alerts should appear.
+4. Copy the generated webhook URL into `SLACK_WEBHOOK_URLS`.
+
+Slack incoming webhooks accept JSON payloads over HTTPS and post them into the
+selected channel.
+
+### Microsoft Teams
+
+Microsoft now recommends Teams **Workflows** for incoming webhooks.
+
+1. In Teams, open the channel or chat that should receive alerts.
+2. Select **More options (...) > Workflows**.
+3. Choose a webhook template such as **Send webhook alerts to a channel**.
+4. Save the workflow and copy its webhook URL.
+5. Put the URL in `TEAMS_WEBHOOK_URLS`.
+
+The monitor sends a simple JSON payload with a `text` field, which Teams
+Workflows can post directly or transform before posting.
+
+### Discord
+
+1. Open the Discord server and channel settings.
+2. Go to **Integrations > Webhooks**.
+3. Create a webhook, choose the destination channel, and copy its URL.
+4. Put the URL in `DISCORD_WEBHOOK_URLS`.
+
+Discord notifications are sent as embeds with severity, source, target, reason,
+and dashboard link fields.
+
+### Email / SMTP
+
+For email notifications, use SMTP settings from your mail provider. Many hosted
+mail services require an app password rather than your normal account password.
+
+Required:
+
+```env
+SMTP_HOST=smtp.example.com
+SMTP_FROM=alerts@example.com
+SMTP_TO=you@example.com
+```
+
+Common optional settings:
+
+```env
+SMTP_PORT=587
+SMTP_USERNAME=alerts@example.com
+SMTP_PASSWORD=replace-with-an-app-password
+SMTP_TLS=true
+```
+
+### Generic webhooks
+
+Use `NOTIFY_GENERIC_WEBHOOK_URLS` when sending alert JSON to a custom HTTP
+receiver. The older `WEBHOOK_URL` and `WEBHOOK_BEARER_TOKEN` settings still work
+and are treated as a generic webhook destination for backward compatibility.
 
 Keep UDP 5514 reachable only from the UDM. Syslog UDP is unencrypted, so do not
 expose it to the internet. For production, forward it over a trusted LAN/VPN or
