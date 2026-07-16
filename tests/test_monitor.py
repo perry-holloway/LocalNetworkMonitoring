@@ -142,6 +142,48 @@ class MonitorTests(unittest.TestCase):
                 server.server_close()
                 store.close()
 
+    def test_alert_timeline_includes_related_events_and_triage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = config(folder + "/db.sqlite")
+            store = Store(cfg.db_path)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=10.0.0.10 dpt=443 msg=Exploit blocked")
+            store.add_event(event, "10.0.0.1", 1000)
+            details = {"summary": "Suspicious external IP targeting the network: 8.8.8.8",
+                       "source_ip": "8.8.8.8", "event_name": event.name,
+                       "evidence": {"source_ip": "8.8.8.8", "destination_ip": "10.0.0.10",
+                                    "destination_port": "443", "target_asset": "Important Server"}}
+            alert_id = store.add_alert("k", "suspicious_external_ip", "critical", details, 1001)
+            store.update_alert_status(alert_id, "acknowledged", "Investigating", 1010)
+            timeline = store.alert_timeline(alert_id)
+            self.assertIsNotNone(timeline)
+            self.assertIn("related event", timeline["summary"])
+            self.assertEqual(timeline["filters"]["source_ip"], "8.8.8.8")
+            self.assertEqual([item["type"] for item in timeline["items"]], ["event", "alert", "triage"])
+            self.assertEqual(timeline["items"][0]["destination_port"], 443)
+            store.close()
+
+    def test_alert_timeline_api_returns_items(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = config(folder + "/db.sqlite")
+            store = Store(cfg.db_path)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=10.0.0.10 dpt=443")
+            store.add_event(event, "10.0.0.1", 1000)
+            alert_id = store.add_alert("k", "kind", "critical", {"summary": "Check me", "source_ip": "8.8.8.8",
+                                                                  "evidence": {"destination_ip": "10.0.0.10"}}, 1001)
+            server = make_server("127.0.0.1", 0, store)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                host, port = server.server_address
+                with urllib.request.urlopen(f"http://{host}:{port}/api/alerts/{alert_id}/timeline", timeout=3) as response:
+                    payload = json.loads(response.read())
+                self.assertEqual(payload["alert"]["id"], alert_id)
+                self.assertGreaterEqual(len(payload["items"]), 2)
+            finally:
+                server.shutdown()
+                server.server_close()
+                store.close()
+
 
 if __name__ == "__main__":
     unittest.main()

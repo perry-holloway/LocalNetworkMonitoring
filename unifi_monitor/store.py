@@ -103,6 +103,113 @@ class Store:
             item["details"] = json.loads(item.pop("details_json"))
             return item
 
+    def get_alert(self, alert_id: int) -> dict | None:
+        with self.lock:
+            row = self.db.execute(
+                "SELECT id,created_at,kind,severity,details_json,status,note,updated_at FROM alerts WHERE id=?",
+                (alert_id,),
+            ).fetchone()
+            if not row:
+                return None
+            item = dict(row)
+            item["details"] = json.loads(item.pop("details_json"))
+            return item
+
+    def alert_timeline(self, alert_id: int, window_seconds: int = 3600, limit: int = 40) -> dict | None:
+        alert = self.get_alert(alert_id)
+        if not alert:
+            return None
+
+        details = alert["details"]
+        evidence = details.get("evidence", {})
+        source_ip = details.get("source_ip") or evidence.get("source_ip")
+        destination_ip = evidence.get("destination_ip")
+        target_asset = evidence.get("target_asset")
+        start = int(alert["created_at"]) - window_seconds
+        end = int(alert["created_at"]) + window_seconds
+
+        clauses = ["received_at BETWEEN ? AND ?"]
+        params: list[object] = [start, end]
+        related_clauses = []
+        if source_ip:
+            related_clauses.append("src=?")
+            params.append(source_ip)
+        if destination_ip:
+            related_clauses.append("dst=?")
+            params.append(destination_ip)
+        if target_asset:
+            related_clauses.append("fields_json LIKE ?")
+            params.append(f"%{target_asset}%")
+        if not related_clauses:
+            related_clauses.append("name=?")
+            params.append(details.get("event_name") or alert["kind"])
+
+        sql = f"""
+            SELECT id,received_at,source_addr,event_id,name,severity,src,dst,dpt,category,fields_json
+            FROM events
+            WHERE {clauses[0]} AND ({' OR '.join(related_clauses)})
+            ORDER BY received_at ASC, id ASC
+            LIMIT ?
+        """
+        params.append(limit)
+        with self.lock:
+            event_rows = [dict(row) for row in self.db.execute(sql, params).fetchall()]
+
+        items = [{
+            "type": "alert",
+            "timestamp": alert["created_at"],
+            "title": details.get("summary") or alert["kind"],
+            "description": f"{alert['severity']} {alert['kind']}",
+            "severity": alert["severity"],
+            "source_ip": source_ip,
+            "destination_ip": destination_ip,
+            "target_asset": target_asset,
+        }]
+        for event in event_rows:
+            fields = json.loads(event.pop("fields_json"))
+            items.append({
+                "type": "event",
+                "timestamp": event["received_at"],
+                "title": event["name"],
+                "description": fields.get("msg") or fields.get("UNIFIsubCategory") or event["category"] or "Related UniFi event",
+                "severity": event["severity"],
+                "source_ip": event.get("src"),
+                "destination_ip": event.get("dst"),
+                "destination_port": event.get("dpt"),
+                "category": event.get("category"),
+            })
+        if alert.get("updated_at"):
+            items.append({
+                "type": "triage",
+                "timestamp": alert["updated_at"],
+                "title": f"Marked {alert['status']}",
+                "description": alert.get("note") or "No triage note entered",
+                "severity": alert["status"],
+            })
+        items.sort(key=lambda item: (item["timestamp"], {"event": 0, "alert": 1, "triage": 2}.get(item["type"], 3)))
+        summary = self._timeline_summary(alert, items)
+        return {"alert": alert, "filters": {"source_ip": source_ip, "destination_ip": destination_ip,
+                                            "target_asset": target_asset, "window_seconds": window_seconds},
+                "summary": summary, "items": items}
+
+    def _timeline_summary(self, alert: dict, items: list[dict]) -> str:
+        events = [item for item in items if item["type"] == "event"]
+        source_ips = sorted({item.get("source_ip") for item in events if item.get("source_ip")})
+        destinations = sorted({item.get("destination_ip") for item in events if item.get("destination_ip")})
+        ports = sorted({str(item.get("destination_port")) for item in events if item.get("destination_port")})
+        details = alert["details"]
+        summary = details.get("summary") or alert["kind"]
+        parts = [summary]
+        if events:
+            parts.append(f"{len(events)} related event{'s' if len(events) != 1 else ''} found")
+        if source_ips:
+            parts.append(f"source {', '.join(source_ips[:3])}")
+        if destinations:
+            parts.append(f"target {', '.join(destinations[:3])}")
+        if ports:
+            parts.append(f"ports {', '.join(ports[:5])}")
+        return "; ".join(parts) + "."
+
     def close(self) -> None:
         with self.lock:
             self.db.close()
