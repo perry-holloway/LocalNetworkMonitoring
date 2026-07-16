@@ -1,5 +1,7 @@
 FROM python:3.12-alpine
 WORKDIR /app
+ARG BUILD_REV=local
+ENV BUILD_REV=${BUILD_REV}
 COPY unifi_monitor ./unifi_monitor
 RUN addgroup -S monitor && adduser -S monitor -G monitor && mkdir /data && chown monitor:monitor /data
 USER monitor
