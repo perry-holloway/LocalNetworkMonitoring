@@ -1,0 +1,9 @@
+.env
+__pycache__/
+*.py[cod]
+data/
+work/
+outputs/
+.docker/
+.pytest_cache/
+.coverage

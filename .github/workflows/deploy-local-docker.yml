@@ -1,0 +1,33 @@
+name: Deploy Local Docker Container
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: local-docker-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Recreate container on self-hosted Docker Desktop
+    runs-on:
+      - self-hosted
+      - Windows
+      - X64
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Rebuild and recreate monitor container
+        shell: powershell
+        run: ./scripts/deploy-local-docker.ps1
+
+      - name: Show container status
+        shell: powershell
+        run: docker compose ps
+
+      - name: Remove unused build layers
+        shell: powershell
+        run: docker image prune -f
