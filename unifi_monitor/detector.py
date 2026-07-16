@@ -2,6 +2,7 @@ from dataclasses import asdict, dataclass
 import ipaddress
 import time
 
+from .assets import match_watched_asset
 from .cef import Event
 from .config import Config
 from .store import Store
@@ -24,10 +25,27 @@ class Detector:
     def __init__(self, store: Store, config: Config):
         self.store, self.config = store, config
 
+    def _enrich_for_asset(self, evidence: dict, summary: str, severity: str, dst: str | None) -> tuple[str, str, dict]:
+        asset = match_watched_asset(dst, self.config.watched_assets)
+        if not asset:
+            return summary, severity, evidence
+        updated = dict(evidence)
+        updated.update({
+            "target_asset": asset.name,
+            "target_asset_match": asset.match_value,
+            "target_asset_sensitivity": asset.sensitivity,
+        })
+        if asset.sensitivity == "critical":
+            severity = "critical"
+        elif asset.sensitivity == "high" and severity in {"low", "medium"}:
+            severity = "high"
+        return f"{summary} targeting {asset.name}", severity, updated
+
     def inspect(self, event: Event, now: int | None = None) -> list[Alert]:
         now = now or int(time.time())
         f = event.fields
         src = f.get("src") or f.get("UNIFIsourceIp")
+        dst = f.get("dst") or f.get("UNIFIdestinationIp")
         text = " ".join((event.name, f.get("UNIFIcategory", ""), f.get("UNIFIsubCategory", ""), f.get("msg", ""))).lower()
         candidates: list[tuple[str, str, str, dict]] = []
         if any(term in text for term in ("threat detected", "intrusion prevention", "security detection", "honeypot triggered")):
@@ -52,7 +70,7 @@ class Detector:
                         "suspicious_external_ip",
                         "critical" if high_confidence and event.severity >= 8 else "high",
                         f"Suspicious external IP targeting the network: {src}",
-                        {"source_ip": src, "destination_ip": f.get("dst") or f.get("UNIFIdestinationIp"),
+                        {"source_ip": src, "destination_ip": dst,
                          "destination_port": f.get("dpt") or f.get("UNIFIdestinationPort"),
                          "attempt_count": attempt_count, "window_seconds": self.config.window,
                          "reason": "UniFi security detection" if high_confidence else "Repeated inbound security events"},
@@ -71,6 +89,7 @@ class Detector:
 
         alerts = []
         for kind, severity, summary, evidence in candidates:
+            summary, severity, evidence = self._enrich_for_asset(evidence, summary, severity, dst)
             key = f"{kind}:{src or event.event_id}"
             if self.store.alert_allowed(key, now - self.config.cooldown):
                 alert = Alert(kind, severity, summary, src, event.name, evidence)
