@@ -16,6 +16,9 @@ alerts to a webhook.
 Alerts can be triaged from the dashboard as open, acknowledged, or resolved,
 with a short note retained in SQLite.
 
+Important devices and subnets can be labeled as watched assets so alerts show
+which local target was hit and raise severity for critical systems.
+
 This complements, rather than replaces, UniFi IDS/IPS. It does not inspect packet
 payloads. Detailed traffic-flow collection requires a separate IPFIX collector
 and is not available on every Dream Machine model.
@@ -129,6 +132,16 @@ Environment variables can be placed in `.env` when using Docker Compose.
 | `WEBHOOK_URL` | empty | Optional HTTPS endpoint receiving alert JSON |
 | `WEBHOOK_BEARER_TOKEN` | empty | Optional Authorization bearer token |
 | `ALERT_COOLDOWN_SECONDS` | `300` | Duplicate-alert suppression period |
+| `WATCHED_ASSETS` | empty | Semicolon-delimited `address=name[:sensitivity]` labels |
+
+Example watched assets:
+
+```powershell
+WATCHED_ASSETS=192.168.1.1=UDM Gateway:critical;192.168.1.20=Storage NAS:critical;192.168.1.0/24=Primary LAN:normal
+```
+
+Sensitivity can be `normal`, `high`, or `critical`. Exact IP entries take
+priority over broader subnet entries.
 
 Keep UDP 5514 reachable only from the UDM. Syslog UDP is unencrypted, so do not
 expose it to the internet. For production, forward it over a trusted LAN/VPN or

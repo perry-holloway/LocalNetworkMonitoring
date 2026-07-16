@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 import os
 
+from .assets import WatchedAsset, parse_watched_assets
+
 
 def _int(name: str, default: int) -> int:
     value = int(os.getenv(name, default))
@@ -24,6 +26,7 @@ class Config:
     dashboard_host: str = "127.0.0.1"
     dashboard_port: int = 8080
     suspicious_ip_threshold: int = 5
+    watched_assets: tuple[WatchedAsset, ...] = ()
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -41,4 +44,5 @@ class Config:
             dashboard_host=os.getenv("DASHBOARD_HOST", "127.0.0.1"),
             dashboard_port=_int("DASHBOARD_PORT", 8080),
             suspicious_ip_threshold=_int("SUSPICIOUS_IP_THRESHOLD", 5),
+            watched_assets=parse_watched_assets(os.getenv("WATCHED_ASSETS", "")),
         )
