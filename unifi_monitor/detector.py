@@ -16,6 +16,8 @@ class Alert:
     source_ip: str | None
     event_name: str
     evidence: dict
+    id: int | None = None
+    created_at: int | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -93,6 +95,7 @@ class Detector:
             key = f"{kind}:{src or event.event_id}"
             if self.store.alert_allowed(key, now - self.config.cooldown):
                 alert = Alert(kind, severity, summary, src, event.name, evidence)
-                self.store.add_alert(key, kind, severity, alert.to_dict(), now)
+                alert_id = self.store.add_alert(key, kind, severity, alert.to_dict(), now)
+                alert = Alert(kind, severity, summary, src, event.name, evidence, alert_id, now)
                 alerts.append(alert)
         return alerts
