@@ -56,8 +56,8 @@ class MonitorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             cfg = config(folder + "/db.sqlite")
             store = Store(cfg.db_path)
-            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=192.168.1.20 dpt=443")
-            store.add_event(event, "192.168.1.1", 1000)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=10.0.0.10 dpt=443")
+            store.add_event(event, "10.0.0.1", 1000)
             alerts = Detector(store, cfg).inspect(event, 1000)
             suspicious = [a for a in alerts if a.kind == "suspicious_external_ip"]
             self.assertEqual(len(suspicious), 1)
@@ -67,37 +67,37 @@ class MonitorTests(unittest.TestCase):
 
     def test_watched_asset_enriches_alert(self):
         with tempfile.TemporaryDirectory() as folder:
-            cfg = config(folder + "/db.sqlite", watched_assets=parse_watched_assets("192.168.1.20=Storage NAS:critical"))
+            cfg = config(folder + "/db.sqlite", watched_assets=parse_watched_assets("10.0.0.10=Important Server:critical"))
             store = Store(cfg.db_path)
-            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=192.168.1.20 dpt=443")
-            store.add_event(event, "192.168.1.1", 1000)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=8.8.8.8 dst=10.0.0.10 dpt=443")
+            store.add_event(event, "10.0.0.1", 1000)
             alerts = Detector(store, cfg).inspect(event, 1000)
             suspicious = [a for a in alerts if a.kind == "suspicious_external_ip"][0]
-            self.assertIn("Storage NAS", suspicious.summary)
+            self.assertIn("Important Server", suspicious.summary)
             self.assertEqual(suspicious.severity, "critical")
-            self.assertEqual(suspicious.evidence["target_asset"], "Storage NAS")
+            self.assertEqual(suspicious.evidence["target_asset"], "Important Server")
             self.assertEqual(suspicious.evidence["target_asset_sensitivity"], "critical")
             store.close()
 
     def test_watched_asset_prefers_exact_match_over_subnet(self):
         with tempfile.TemporaryDirectory() as folder:
-            assets = parse_watched_assets("192.168.1.0/24=Primary LAN:normal;192.168.1.20=Storage NAS:high")
+            assets = parse_watched_assets("10.0.0.0/24=Internal LAN:normal;10.0.0.10=Important Server:high")
             cfg = config(folder + "/db.sqlite", watched_assets=assets)
             store = Store(cfg.db_path)
-            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|6|UNIFIcategory=Security src=8.8.8.8 dst=192.168.1.20 dpt=443")
-            store.add_event(event, "192.168.1.1", 1000)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|6|UNIFIcategory=Security src=8.8.8.8 dst=10.0.0.10 dpt=443")
+            store.add_event(event, "10.0.0.1", 1000)
             alerts = Detector(store, cfg).inspect(event, 1000)
             suspicious = [a for a in alerts if a.kind == "suspicious_external_ip"][0]
-            self.assertEqual(suspicious.evidence["target_asset"], "Storage NAS")
-            self.assertEqual(suspicious.evidence["target_asset_match"], "192.168.1.20")
+            self.assertEqual(suspicious.evidence["target_asset"], "Important Server")
+            self.assertEqual(suspicious.evidence["target_asset_match"], "10.0.0.10")
             store.close()
 
     def test_private_ip_is_not_suspicious_external_ip(self):
         with tempfile.TemporaryDirectory() as folder:
             cfg = config(folder + "/db.sqlite")
             store = Store(cfg.db_path)
-            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=192.168.1.50 dpt=443")
-            store.add_event(event, "192.168.1.1", 1000)
+            event = parse("CEF:0|Ubiquiti|UniFi Network|10.4|900|Threat Detected and Blocked|9|UNIFIcategory=Security src=10.0.0.50 dpt=443")
+            store.add_event(event, "10.0.0.1", 1000)
             alerts = Detector(store, cfg).inspect(event, 1000)
             self.assertNotIn("suspicious_external_ip", [a.kind for a in alerts])
             store.close()

@@ -137,11 +137,15 @@ Environment variables can be placed in `.env` when using Docker Compose.
 Example watched assets:
 
 ```powershell
-WATCHED_ASSETS=192.168.1.1=UDM Gateway:critical;192.168.1.20=Storage NAS:critical;192.168.1.0/24=Primary LAN:normal
+WATCHED_ASSETS=10.0.0.10=Important Server:critical;10.0.0.0/24=Internal LAN:normal
 ```
 
 Sensitivity can be `normal`, `high`, or `critical`. Exact IP entries take
 priority over broader subnet entries.
+
+Keep real hostnames, device names, public webhook URLs, and bearer tokens in
+your local `.env` only. The `.env` and `data/` paths are intentionally ignored
+so live configuration and alert history do not get committed.
 
 Keep UDP 5514 reachable only from the UDM. Syslog UDP is unencrypted, so do not
 expose it to the internet. For production, forward it over a trusted LAN/VPN or
