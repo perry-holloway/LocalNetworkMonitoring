@@ -17,6 +17,12 @@ class DashboardHandler(BaseHTTPRequestHandler):
             path = urlparse(self.path).path
             if path == "/api/summary":
                 self._send(json.dumps(self.server.store.dashboard_snapshot()).encode(), "application/json; charset=utf-8")  # type: ignore[attr-defined]
+            elif match := re.fullmatch(r"/api/alerts/(\d+)/timeline", path):
+                timeline = self.server.store.alert_timeline(int(match.group(1)))  # type: ignore[attr-defined]
+                if not timeline:
+                    self._send(json.dumps({"error": "alert not found"}).encode(), "application/json; charset=utf-8", status=404)
+                    return
+                self._send(json.dumps(timeline).encode(), "application/json; charset=utf-8")
             elif path in ("/", "/index.html"):
                 self._send((STATIC / "index.html").read_bytes(), "text/html; charset=utf-8")
             else:
