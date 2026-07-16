@@ -1,9 +1,51 @@
+# Local configuration and secrets. Keep .env.example committed.
 .env
-__pycache__/
-*.py[cod]
+.env.*
+!.env.example
+*.local
+
+# Credentials, certificates, keys, and tokens.
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+*.csr
+id_rsa
+id_ed25519
+*_token*
+*secret*
+*credential*
+
+# Runtime data that can contain real network telemetry.
 data/
 work/
 outputs/
-.docker/
+logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+*.pcap
+*.pcapng
+*.har
+*.cef
+*.syslog
+*.jsonl
+*.ndjson
+
+# Python cache/test artifacts.
+__pycache__/
+*.py[cod]
 .pytest_cache/
 .coverage
+
+# Local Docker and editor state.
+.docker/
+.vscode/
+.idea/
+*.swp
+*.tmp
