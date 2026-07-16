@@ -13,6 +13,9 @@ alerts to a webhook.
 - Multi-port scan behavior from one source
 - Public source IPs tied to UniFi security detections or repeated inbound blocks
 
+Alerts can be triaged from the dashboard as open, acknowledged, or resolved,
+with a short note retained in SQLite.
+
 This complements, rather than replaces, UniFi IDS/IPS. It does not inspect packet
 payloads. Detailed traffic-flow collection requires a separate IPFIX collector
 and is not available on every Dream Machine model.

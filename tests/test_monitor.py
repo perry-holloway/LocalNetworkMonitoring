@@ -1,8 +1,12 @@
+import json
+import threading
 import tempfile
 import unittest
+import urllib.request
 
 from unifi_monitor.cef import parse
 from unifi_monitor.config import Config
+from unifi_monitor.dashboard import make_server
 from unifi_monitor.detector import Detector
 from unifi_monitor.store import Store
 
@@ -69,6 +73,46 @@ class MonitorTests(unittest.TestCase):
             alerts = Detector(store, cfg).inspect(event, 1000)
             self.assertNotIn("suspicious_external_ip", [a.kind for a in alerts])
             store.close()
+
+    def test_alert_triage_status_persists(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = config(folder + "/db.sqlite")
+            store = Store(cfg.db_path)
+            alert_id = store.add_alert("k", "kind", "high", {"summary": "Check me"}, 1000)
+            updated = store.update_alert_status(alert_id, "acknowledged", "Blocked upstream", 1100)
+            self.assertEqual(updated["status"], "acknowledged")
+            self.assertEqual(updated["note"], "Blocked upstream")
+            self.assertEqual(updated["updated_at"], 1100)
+            snapshot = store.dashboard_snapshot()
+            self.assertEqual(snapshot["alerts"][0]["id"], alert_id)
+            self.assertEqual(snapshot["alerts"][0]["status"], "acknowledged")
+            store.close()
+
+    def test_alert_triage_api_updates_status(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cfg = config(folder + "/db.sqlite")
+            store = Store(cfg.db_path)
+            alert_id = store.add_alert("k", "kind", "high", {"summary": "Check me"}, 1000)
+            server = make_server("127.0.0.1", 0, store)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                host, port = server.server_address
+                body = json.dumps({"status": "resolved", "note": "Reviewed"}).encode()
+                request = urllib.request.Request(
+                    f"http://{host}:{port}/api/alerts/{alert_id}/status",
+                    body,
+                    {"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=3) as response:
+                    payload = json.loads(response.read())
+                self.assertEqual(payload["status"], "resolved")
+                self.assertEqual(payload["note"], "Reviewed")
+            finally:
+                server.shutdown()
+                server.server_close()
+                store.close()
 
 
 if __name__ == "__main__":

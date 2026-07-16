@@ -27,10 +27,25 @@ class Store:
                 CREATE TABLE IF NOT EXISTS alerts (
                     id INTEGER PRIMARY KEY, created_at INTEGER NOT NULL,
                     alert_key TEXT NOT NULL, kind TEXT NOT NULL, severity TEXT NOT NULL,
-                    details_json TEXT NOT NULL
+                    details_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    note TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER
                 );
                 CREATE INDEX IF NOT EXISTS idx_alert_key_time ON alerts(alert_key, created_at);
             """)
+            self._ensure_alert_triage_columns()
+
+    def _ensure_alert_triage_columns(self) -> None:
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(alerts)").fetchall()}
+        migrations = {
+            "status": "ALTER TABLE alerts ADD COLUMN status TEXT NOT NULL DEFAULT 'open'",
+            "note": "ALTER TABLE alerts ADD COLUMN note TEXT NOT NULL DEFAULT ''",
+            "updated_at": "ALTER TABLE alerts ADD COLUMN updated_at INTEGER",
+        }
+        for column, sql in migrations.items():
+            if column not in columns:
+                self.db.execute(sql)
 
     def add_event(self, event: Event, source_addr: str, now: int | None = None) -> int:
         now = now or int(time.time())
@@ -63,9 +78,30 @@ class Store:
         with self.lock:
             return self.db.execute("SELECT 1 FROM alerts WHERE alert_key=? AND created_at>=? LIMIT 1", (key, since)).fetchone() is None
 
-    def add_alert(self, key: str, kind: str, severity: str, details: dict, now: int) -> None:
+    def add_alert(self, key: str, kind: str, severity: str, details: dict, now: int) -> int:
         with self.lock, self.db:
-            self.db.execute("INSERT INTO alerts(created_at,alert_key,kind,severity,details_json) VALUES(?,?,?,?,?)", (now, key, kind, severity, json.dumps(details, sort_keys=True)))
+            cursor = self.db.execute("INSERT INTO alerts(created_at,alert_key,kind,severity,details_json) VALUES(?,?,?,?,?)", (now, key, kind, severity, json.dumps(details, sort_keys=True)))
+            return int(cursor.lastrowid)
+
+    def update_alert_status(self, alert_id: int, status: str, note: str = "", now: int | None = None) -> dict | None:
+        if status not in {"open", "acknowledged", "resolved"}:
+            raise ValueError("status must be open, acknowledged, or resolved")
+        now = now or int(time.time())
+        clean_note = note.strip()[:500]
+        with self.lock, self.db:
+            cursor = self.db.execute(
+                "UPDATE alerts SET status=?, note=?, updated_at=? WHERE id=?",
+                (status, clean_note, now, alert_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+            row = self.db.execute(
+                "SELECT id,created_at,kind,severity,details_json,status,note,updated_at FROM alerts WHERE id=?",
+                (alert_id,),
+            ).fetchone()
+            item = dict(row)
+            item["details"] = json.loads(item.pop("details_json"))
+            return item
 
     def close(self) -> None:
         with self.lock:
@@ -83,7 +119,7 @@ class Store:
             ).fetchall()]
             alerts = []
             for row in self.db.execute(
-                "SELECT created_at,kind,severity,details_json FROM alerts ORDER BY id DESC LIMIT 20"
+                "SELECT id,created_at,kind,severity,details_json,status,note,updated_at FROM alerts ORDER BY id DESC LIMIT 20"
             ).fetchall():
                 item = dict(row)
                 item["details"] = json.loads(item.pop("details_json"))
